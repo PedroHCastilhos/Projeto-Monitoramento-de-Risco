@@ -11,10 +11,6 @@ Banco de dados em **SQL Server** e dashboard em **Power BI** para monitorar uma 
 - Quantos contratos migram para faixas de atraso maiores, e quantos se recuperam?
 - Quanto a carteira pode perder? (perda esperada = EAD × PD × LGD)
 
-## Modelo de dados
-
-![Modelo de dados](docs/modelo-dados.png)
-
 | Tabela | Conteúdo |
 |---|---|
 | `Associados` | Renda, data de nascimento, segmento, região e canal (Digital/Agência) |
