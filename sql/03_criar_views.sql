@@ -7,6 +7,7 @@
 USE MonitoramentoDeRisco;
 GO
 
+/* Dimensão de associados ------------------------------------------------ */
 CREATE OR ALTER VIEW dbo.vw_Associados AS
 SELECT
     a.id AS associadoId,
@@ -27,10 +28,11 @@ SELECT
 FROM dbo.Associados a
 JOIN dbo.Segmentos s ON s.id = a.segmentoId
 JOIN dbo.Regioes r   ON r.id = a.regiaoId
-CROSS JOIN (SELECT MAX(mesReferencia) AS dataBase FROM dbo.PosicaoMensal) b
-CROSS APPLY (SELECT DATEDIFF(DAY, a.dataNascimento, b.dataBase) / 365 AS idade) i;
+CROSS JOIN (SELECT MAX(mesReferencia) AS dataRef FROM dbo.PosicaoMensal) b
+CROSS APPLY (SELECT DATEDIFF(DAY, a.dataNascimento, b.dataRef) / 365 AS idade) i;
 GO
 
+/* Dimensão de contratos -------------------------------------------------- */
 CREATE OR ALTER VIEW dbo.vw_Contratos AS
 SELECT
     c.id AS contratoId,
@@ -46,6 +48,11 @@ FROM dbo.Contratos c
 JOIN dbo.Produtos p ON p.id = c.produtoId;
 GO
 
+/* Fato principal: posição mensal com perda esperada -----------------------
+   Perda esperada = EAD x PD x LGD
+   - EAD: saldo devedor do contrato no mês
+   - PD e LGD: parâmetros ILUSTRATIVOS, definidos só para o projeto
+     (PD pela faixa de atraso; LGD pela existência de garantia).        */
 CREATE OR ALTER VIEW dbo.vw_PosicaoMensal AS
 SELECT
     pm.mesReferencia,
@@ -62,15 +69,18 @@ FROM dbo.PosicaoMensal pm
 JOIN dbo.Contratos c ON c.id = pm.contratoId
 JOIN dbo.Produtos p  ON p.id = c.produtoId
 CROSS APPLY (SELECT
-    CAST(CASE pm.ordemFaixa WHEN 1 THEN 0.02    
-                            WHEN 2 THEN 0.12    
-                            WHEN 3 THEN 0.35    
-                            WHEN 4 THEN 0.60    
-                            ELSE 1.00 END       
+    CAST(CASE pm.ordemFaixa WHEN 1 THEN 0.02    -- em dia
+                            WHEN 2 THEN 0.12    -- 1 a 30 dias
+                            WHEN 3 THEN 0.35    -- 31 a 60 dias
+                            WHEN 4 THEN 0.60    -- 61 a 90 dias
+                            ELSE 1.00 END       -- acima de 90 dias: default
          AS DECIMAL(5,4)) AS pd,
     CAST(CASE WHEN p.possuiGarantia = 1 THEN 0.35 ELSE 0.75 END AS DECIMAL(5,4)) AS lgd) k;
 GO
 
+/* Safras: % de contratos que chegaram a 90+ dias de atraso até cada mês
+   de vida (MOB = meses desde a concessão). Curva usada para comparar se
+   as concessões recentes estão melhores ou piores que as antigas.     */
 CREATE OR ALTER VIEW dbo.vw_Safras AS
 WITH Primeira90 AS (
     SELECT contratoId, MIN(mesReferencia) AS mes90
@@ -100,11 +110,13 @@ SELECT
     SUM(CASE WHEN b.mes90 <= EOMONTH(b.safra, m.mob) THEN b.valor ELSE 0 END) AS valorEver90
 FROM Base b
 CROSS JOIN Mob m
-CROSS JOIN (SELECT MAX(mesReferencia) AS dataBase FROM dbo.PosicaoMensal) d
-WHERE EOMONTH(b.safra, m.mob) <= d.dataBase      
+CROSS JOIN (SELECT MAX(mesReferencia) AS dataRef FROM dbo.PosicaoMensal) d
+WHERE EOMONTH(b.safra, m.mob) <= d.dataRef      -- só meses que já aconteceram
 GROUP BY b.safra, m.mob;
 GO
 
+/* Migração de risco: de qual faixa para qual faixa cada contrato foi
+   de um mês para o seguinte. Vira uma matriz no Power BI.            */
 CREATE OR ALTER VIEW dbo.vw_MigracaoRisco AS
 SELECT
     a.mesReferencia AS mesOrigem,
@@ -123,6 +135,7 @@ GROUP BY a.mesReferencia, a.faixaAtraso, a.ordemFaixa,
          ISNULL(b.faixaAtraso, 'Liquidado'), ISNULL(b.ordemFaixa, 8);
 GO
 
+/* Recuperações por contrato --------------------------------------------- */
 CREATE OR ALTER VIEW dbo.vw_Recuperacoes AS
 SELECT contratoId, dataRecuperacao, valor AS valorRecuperado
 FROM dbo.Recuperacoes;
